@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RC-FPV // Tactical Video & Intercom Link</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS CDN -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #09090b;
+            color: #e4e4e7;
+            overscroll-behavior: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Subtle CRT / Tactical Grid Scanline Overlay */
+        .tactical-grid {
+            background-image: linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 32px 32px;
+        }
+        /* Mirror class for reverse mode */
+        .mirrored {
+            transform: scaleX(-1);
+        }
+        /* Pulsing recording / live dot */
+        @keyframes pulse-red {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.85); }
+        }
+        .animate-pulse-red {
+            animation: pulse-red 1.5s infinite ease-in-out;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #18181b; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col tactical-grid selection:bg-amber-500/30 selection:text-amber-200">
+
+    <!-- Top Global Notification Toast -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-md pointer-events-none"></div>
+
+    <!-- ========================================== -->
+    <!-- VIEW 1: LANDING / MODE SELECTION           -->
+    <!-- ========================================== -->
+    <main id="view-landing" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
+        <div class="w-full max-w-2xl">
+            <!-- Header -->
+            <div class="text-center mb-8 sm:mb-10">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-mono text-amber-500 uppercase tracking-widest mb-4">
+                    <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                    WebRTC P2P Video &amp; Intercom
+                </div>
+                <h1 class="text-3xl sm:text-5xl font-bold tracking-tight text-white mb-3">
+                    RC<span class="text-amber-500">-</span>FPV <span class="font-mono text-zinc-500 font-normal text-xl sm:text-2xl">v1.0</span>
+                </h1>
+                <p class="text-zinc-400 text-sm sm:text-base max-w-md mx-auto">
+                    Low-latency video feed and two-way audio link between your iPhone 12 mounted on the RC car and your laptop.
+                </p>
+            </div>
+
+            <!-- Mode Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+                <!-- Phone End Button -->
+                <button onclick="selectMode('phone')" class="group relative flex flex-col items-start p-6 rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-amber-500/60 hover:bg-zinc-900 transition-all duration-200 text-left shadow-xl active:scale-[0.98]">
+                    <div class="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-4 text-amber-500 group-hover:bg-amber-500 group-hover:text-zinc-950 transition-colors">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                            <line x1="12" y1="18" x2="12.01" y2="18"></line>
+                        </svg>
+                    </div>
+                    <h2 class="text-lg font-semibold text-white mb-1">Phone End</h2>
+                    <p class="text-xs font-mono text-amber-500/80 uppercase tracking-wider mb-2">RC Car Camera</p>
+                    <p class="text-sm text-zinc-400 leading-relaxed">
+                        Run this on the iPhone 12. Streams rear/front camera and car audio, and plays laptop voice intercom through speakers.
+                    </p>
+                </button>
+
+                <!-- Laptop End Button -->
+                <button onclick="selectMode('laptop')" class="group relative flex flex-col items-start p-6 rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-emerald-500/60 hover:bg-zinc-900 transition-all duration-200 text-left shadow-xl active:scale-[0.98]">
+                    <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-4 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-zinc-950 transition-colors">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                            <line x1="8" y1="21" x2="16" y2="21"></line>
+                            <line x1="12" y1="17" x2="12" y2="21"></line>
+                        </svg>
+                    </div>
+                    <h2 class="text-lg font-semibold text-white mb-1">Laptop End</h2>
+                    <p class="text-xs font-mono text-emerald-500/80 uppercase tracking-wider mb-2">Viewer &amp; Comms</p>
+                    <p class="text-sm text-zinc-400 leading-relaxed">
+                        View the live feed, flip the camera, toggle reverse backup-cam grid, mute mic, and talk through the car.
+                    </p>
+                </button>
+            </div>
+
+            <!-- Security Note -->
+            <div class="mt-8 p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80 text-xs text-zinc-400 flex items-start gap-3">
+                <svg class="w-4 h-4 text-amber-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <p>
+                    <strong class="text-zinc-300">iOS Safari Tip:</strong> Camera &amp; microphone require <span class="font-mono text-zinc-200">HTTPS</span> (host on GitHub Pages, Netlify, or use an <span class="font-mono text-zinc-200">ngrok</span> tunnel to localhost). Always tap <span class="text-zinc-200 font-medium">"Start Camera"</span> on the iPhone to unlock audio playback.
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <!-- ========================================== -->
+    <!-- VIEW 2: PHONE END (RC CAR CAM)             -->
+    <!-- ========================================== -->
+    <section id="view-phone" class="hidden flex-1 flex flex-col p-3 sm:p-4 max-w-lg mx-auto w-full h-screen justify-between">
+        <!-- Top Status Bar -->
+        <div class="flex items-center justify-between bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 mb-2">
+            <button onclick="goHome()" class="text-xs font-mono text-zinc-400 hover:text-white flex items-center gap-1 px-2 py-1 rounded bg-zinc-800/80">
+                &larr; BACK
+            </button>
+            <div class="flex items-center gap-2">
+                <span id="phone-status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600"></span>
+                <span id="phone-status-text" class="text-xs font-mono uppercase tracking-wider text-zinc-400">Standby</span>
+            </div>
+            <div class="text-[11px] font-mono text-zinc-500" id="phone-wakelock-status">AWAKE: OFF</div>
+        </div>
+
+        <!-- Room ID Card -->
+        <div class="bg-zinc-900/95 border border-zinc-800 rounded-2xl p-4 text-center mb-2 shadow-lg">
+            <div class="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mb-1">Unit Room ID (Enter on Laptop)</div>
+            <div class="flex items-center justify-center gap-3">
+                <span id="phone-room-id" class="text-4xl sm:text-5xl font-mono font-bold tracking-wider text-amber-500">RC-----</span>
+                <button onclick="copyRoomId()" class="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors" title="Copy Room ID">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Local Camera Preview Container -->
+        <div class="relative flex-1 min-h-[240px] bg-black rounded-2xl overflow-hidden border border-zinc-800 shadow-inner mb-2 flex items-center justify-center">
+            <!-- playsinline & muted are mandatory for iOS Safari -->
+            <video id="phone-local-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+            
+            <!-- Placeholder overlay before camera starts -->
+            <div id="phone-cam-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/90 p-6 text-center">
+                <svg class="w-12 h-12 text-zinc-700 mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path d="M23 7l-7 5 7 5V7z"></path>
+                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                </svg>
+                <p class="text-sm text-zinc-400 mb-4">Tap below to initialize rear camera, microphone, and unlock speaker output.</p>
+                <button onclick="startPhoneCamera()" class="px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-zinc-950 font-bold text-sm uppercase tracking-wider shadow-lg shadow-amber-500/20 transition-all">
+                    Start Camera &amp; Link
+                </button>
+            </div>
+
+            <!-- Active HUD overlays on phone video -->
+            <div id="phone-hud-overlay" class="hidden absolute top-3 left-3 right-3 flex justify-between items-start pointer-events-none">
+                <div class="px-2.5 py-1 rounded bg-black/60 backdrop-blur border border-white/10 text-[10px] font-mono text-white flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-red-500 animate-pulse-red"></span>
+                    <span id="phone-cam-label">CAM: REAR</span>
+                </div>
+                <div class="px-2.5 py-1 rounded bg-black/60 backdrop-blur border border-white/10 text-[10px] font-mono text-emerald-400" id="phone-mic-badge">
+                    MIC: LIVE
+                </div>
+            </div>
+            
+            <!-- Incoming Intercom Indicator -->
+            <div id="phone-intercom-badge" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-emerald-600/90 text-white text-xs font-mono font-bold flex items-center gap-2 shadow-lg animate-pulse">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                </svg>
+                INCOMING VOICE
+            </div>
+        </div>
+
+        <!-- Hidden Audio Element for Incoming Laptop Intercom -->
+        <audio id="phone-remote-audio" autoplay playsinline></audio>
+
+        <!-- Phone Local Controls -->
+        <div class="grid grid-cols-3 gap-2">
+            <button onclick="flipPhoneCamera()" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-xs font-mono text-zinc-200 flex flex-col items-center gap-1 active:scale-95 transition-all">
+                <svg class="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path d="M20 10c0-4.418-3.582-8-8-8s-8 3.582-8 8"></path>
+                    <path d="M4 14c0 4.418 3.582 8 8 8s8-3.582 8-8"></path>
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <polyline points="1 20 1 14 7 14"></polyline>
+                </svg>
+                FLIP CAM
+            </button>
+            <button onclick="togglePhoneLocalMirror()" id="btn-phone-mirror" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-xs font-mono text-zinc-200 flex flex-col items-center gap-1 active:scale-95 transition-all">
+                <svg class="w-5 h-5 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path d="M8 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h3"></path>
+                    <path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"></path>
+                    <line x1="12" y1="2" x2="12" y2="22" stroke-dasharray="2 2"></line>
+                </svg>
+                MIRROR
+            </button>
+            <button onclick="togglePhoneMic()" id="btn-phone-mic" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-xs font-mono text-zinc-200 flex flex-col items-center gap-1 active:scale-95 transition-all">
+                <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="23"></line>
+                    <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+                <span id="btn-phone-mic-text">MIC ON</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 3: LAPTOP END (VIEWER & COMMS)        -->
+    <!-- ========================================== -->
+    <section id="view-laptop" class="hidden flex-1 flex flex-col p-3 sm:p-4 max-w-6xl mx-auto w-full h-screen">
+        <!-- Top Bar -->
+        <header class="flex flex-wrap items-center justify-between gap-3 bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 mb-3">
+            <div class="flex items-center gap-3">
+                <button onclick="goHome()" class="text-xs font-mono text-zinc-400 hover:text-white flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800/80 transition-colors">
+                    &larr; EXIT
+                </button>
+                <div class="h-5 w-px bg-zinc-800"></div>
+                <div class="flex items-center gap-2">
+                    <span id="laptop-status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-600"></span>
+                    <span id="laptop-status-text" class="text-xs font-mono uppercase tracking-wider text-zinc-400">Disconnected</span>
+                </div>
+            </div>
+
+            <!-- Connection Input Form -->
+            <form onsubmit="event.preventDefault(); connectToPhone();" class="flex items-center gap-2 w-full sm:w-auto">
+                <span class="text-xs font-mono text-zinc-500 hidden sm:inline">ROOM ID:</span>
+                <input 
+                    type="text" 
+                    id="laptop-target-id" 
+                    placeholder="RC-4829" 
+                    maxlength="7"
+                    class="flex-1 sm:w-36 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none text-sm font-mono uppercase tracking-widest text-white placeholder-zinc-600"
+                    required
+                >
+                <button type="submit" id="btn-laptop-connect" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-mono text-xs font-bold uppercase tracking-wider transition-all">
+                    Connect
+                </button>
+            </form>
+        </header>
+
+        <!-- Main Video Viewport -->
+        <div id="laptop-video-container" class="relative flex-1 bg-black rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl flex items-center justify-center min-h-[300px]">
+            <!-- Incoming Video from iPhone -->
+            <video id="laptop-remote-video" autoplay playsinline class="w-full h-full object-contain transition-transform duration-200"></video>
+
+            <!-- Backup Camera Grid Overlay (Shown in Reverse Mode) -->
+            <div id="reverse-grid-overlay" class="hidden absolute inset-0 pointer-events-none flex flex-col items-center justify-end pb-4">
+                <svg class="w-full max-w-2xl h-1/2 opacity-75" viewBox="0 0 800 300" preserveAspectRatio="none">
+                    <!-- Outer yellow/green/red guide rails -->
+                    <path d="M 100 300 L 280 60" stroke="#ef4444" stroke-width="4" stroke-dasharray="12 6" fill="none" />
+                    <path d="M 700 300 L 520 60" stroke="#ef4444" stroke-width="4" stroke-dasharray="12 6" fill="none" />
+                    <!-- Horizontal distance bars -->
+                    <line x1="145" y1="240" x2="655" y2="240" stroke="#ef4444" stroke-width="3" />
+                    <line x1="205" y1="160" x2="595" y2="160" stroke="#f59e0b" stroke-width="3" />
+                    <line x1="265" y1="80" x2="535" y2="80" stroke="#10b981" stroke-width="3" />
+                    <!-- Centerline -->
+                    <line x1="400" y1="300" x2="400" y2="80" stroke="rgba(255,255,255,0.4)" stroke-width="2" stroke-dasharray="6 6" />
+                </svg>
+                <div class="px-3 py-1 rounded bg-red-600/80 text-white text-xs font-mono font-bold tracking-widest uppercase mt-2">
+                    REVERSE MODE // MIRRORED
+                </div>
+            </div>
+
+            <!-- Waiting State Overlay -->
+            <div id="laptop-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/90 text-center p-6">
+                <div class="w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-4">
+                    <svg class="w-8 h-8 text-zinc-600" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                        <path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                    </svg>
+                </div>
+                <p class="text-zinc-300 font-medium mb-1">No Active Video Signal</p>
+                <p class="text-xs text-zinc-500 font-mono">Enter the iPhone's Room ID above and press Connect.</p>
+            </div>
+
+            <!-- Tactical HUD Overlay (Top Left & Right) -->
+            <div id="laptop-hud" class="hidden absolute top-3 left-3 right-3 flex justify-between items-start pointer-events-none">
+                <div class="flex flex-col gap-1.5">
+                    <div class="px-2.5 py-1 rounded bg-black/65 backdrop-blur border border-white/10 text-[11px] font-mono text-white flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-red-500 animate-pulse-red"></span>
+                        <span>LIVE FEED</span>
+                    </div>
+                    <div class="px-2.5 py-1 rounded bg-black/65 backdrop-blur border border-white/10 text-[10px] font-mono text-zinc-300" id="hud-resolution">
+                        RES: --x-- @ -- FPS
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 pointer-events-auto">
+                    <div class="px-2.5 py-1 rounded bg-black/65 backdrop-blur border border-white/10 text-[10px] font-mono text-emerald-400" id="hud-signal">
+                        RTT: -- ms
+                    </div>
+                    <button onclick="toggleFullscreen()" class="p-1.5 rounded bg-black/65 hover:bg-zinc-800 backdrop-blur border border-white/10 text-zinc-300 hover:text-white transition-colors" title="Toggle Fullscreen">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Laptop Control Bar (NO Driving Controls) -->
+        <footer class="mt-3 bg-zinc-900/95 border border-zinc-800 rounded-2xl p-3 flex flex-wrap items-center justify-center sm:justify-between gap-2 sm:gap-3">
+            <!-- Left Controls: Camera & View -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="sendCommand('flip')" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-zinc-200 text-xs font-mono font-semibold flex items-center gap-2 border border-zinc-700 transition-all">
+                    <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M20 10c0-4.418-3.582-8-8-8s-8 3.582-8 8"></path>
+                        <path d="M4 14c0 4.418 3.582 8 8 8s8-3.582 8-8"></path>
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <polyline points="1 20 1 14 7 14"></polyline>
+                    </svg>
+                    FLIP CAMERA
+                </button>
+
+                <button onclick="toggleReverseMode()" id="btn-reverse-mode" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-zinc-200 text-xs font-mono font-semibold flex items-center gap-2 border border-zinc-700 transition-all">
+                    <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h3"></path>
+                        <path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"></path>
+                        <line x1="12" y1="2" x2="12" y2="22" stroke-dasharray="2 2"></line>
+                    </svg>
+                    REVERSE MODE
+                </button>
+
+                <button onclick="toggleRemoteMicMute()" id="btn-mute-rc" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-zinc-200 text-xs font-mono font-semibold flex items-center gap-2 border border-zinc-700 transition-all">
+                    <svg class="w-4 h-4 text-emerald-500" id="icon-mute-rc" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    </svg>
+                    <span id="text-mute-rc">RC MIC: ON</span>
+                </button>
+            </div>
+
+            <!-- Right Controls: Intercom (Push-to-Talk & Toggle) -->
+            <div class="flex items-center gap-2">
+                <button 
+                    id="btn-ptt-mode" 
+                    onclick="toggleIntercomMode()" 
+                    class="px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition-colors"
+                    title="Switch between Hold-to-Talk and Toggle-to-Talk"
+                >
+                    MODE: <span id="ptt-mode-label" class="text-amber-500 font-bold">HOLD</span>
+                </button>
+
+                <button 
+                    id="btn-intercom" 
+                    class="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-white text-xs font-mono font-bold flex items-center gap-2 border border-zinc-600 transition-all select-none"
+                >
+                    <svg class="w-4 h-4 text-zinc-300" id="icon-intercom" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                        <line x1="12" y1="19" x2="12" y2="23"></line>
+                        <line x1="8" y1="23" x2="16" y2="23"></line>
+                    </svg>
+                    <span id="text-intercom">HOLD TO TALK</span>
+                </button>
+            </div>
+        </footer>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- APPLICATION LOGIC (PeerJS & WebRTC)        -->
+    <!-- ========================================== -->
+    <script>
+        // --- Global State ---
+        let currentMode = null; // 'phone' or 'laptop'
+        let peer = null;
+        let dataConn = null;
+        let mediaCall = null;
+        let localStream = null; // Phone cam+mic OR Laptop intercom mic
+        let phoneFacingMode = 'environment'; // 'environment' (rear) or 'user' (front)
+        let isPhoneMicMuted = false;
+        let isRemoteMicMuted = false;
+        let isReverseMode = false;
+        let isIntercomTalking = false;
+        let intercomMode = 'hold'; // 'hold' or 'toggle'
+        let wakeLock = null;
+        let statsInterval = null;
+
+        // --- UI Navigation & Notifications ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-zinc-900 border-zinc-700 text-zinc-200',
+                success: 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200',
+                error: 'bg-red-950/90 border-red-500/50 text-red-200',
+                warn: 'bg-amber-950/90 border-amber-500/50 text-amber-200'
+            };
+            toast.className = `px-4 py-2.5 rounded-xl border text-xs font-mono shadow-xl backdrop-blur transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.innerText = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function selectMode(mode) {
+            currentMode = mode;
+            document.getElementById('view-landing').classList.add('hidden');
+            if (mode === 'phone') {
+                document.getElementById('view-phone').classList.remove('hidden');
+                initPhonePeer();
+            } else {
+                document.getElementById('view-laptop').classList.remove('hidden');
+                setupIntercomButtonListeners();
+            }
+        }
+
+        function goHome() {
+            if (statsInterval) clearInterval(statsInterval);
+            if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+            if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+            if (mediaCall) { mediaCall.close(); mediaCall = null; }
+            if (dataConn) { dataConn.close(); dataConn = null; }
+            if (peer) { peer.destroy(); peer = null; }
+
+            document.getElementById('view-phone').classList.add('hidden');
+            document.getElementById('view-laptop').classList.add('hidden');
+            document.getElementById('view-landing').classList.remove('hidden');
+            currentMode = null;
+        }
+
+        // ==========================================
+        // PHONE END LOGIC (iPhone 12)
+        // ==========================================
+        function generateRoomId() {
+            const num = Math.floor(1000 + Math.random() * 9000);
+            return `RC-${num}`;
+        }
+
+        function copyRoomId() {
+            const idText = document.getElementById('phone-room-id').innerText;
+            const temp = document.createElement('textarea');
+            temp.value = idText;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            showToast(`Copied ${idText} to clipboard`, 'success');
+        }
+
+        function setPhoneStatus(text, colorClass) {
+            document.getElementById('phone-status-text').innerText = text;
+            document.getElementById('phone-status-dot').className = `w-2.5 h-2.5 rounded-full ${colorClass}`;
+        }
+
+        function initPhonePeer() {
+            const roomId = generateRoomId();
+            document.getElementById('phone-room-id').innerText = roomId;
+            setPhoneStatus('Initializing...', 'bg-amber-500 animate-pulse');
+
+            peer = new Peer(roomId, { debug: 1 });
+
+            peer.on('open', (id) => {
+                setPhoneStatus('Ready / Waiting', 'bg-amber-500');
+                showToast(`Room ready: ${id}`, 'success');
+            });
+
+            // Handle remote commands from Laptop DataConnection
+            peer.on('connection', (conn) => {
+                dataConn = conn;
+                setPhoneStatus('Laptop Linked', 'bg-emerald-500');
+                showToast('Laptop connected!', 'success');
+
+                conn.on('data', (data) => {
+                    if (data.cmd === 'flip') {
+                        flipPhoneCamera();
+                    } else if (data.cmd === 'mute_mic') {
+                        setPhoneMicMuted(data.muted);
+                    } else if (data.cmd === 'ping') {
+                        conn.send({ cmd: 'pong', ts: data.ts });
+                    }
+                });
+
+                conn.on('close', () => {
+                    setPhoneStatus('Laptop Disconnected', 'bg-amber-500');
+                    showToast('Laptop disconnected', 'warn');
+                });
+            });
+
+            // Handle incoming Media Call (Laptop calling to receive stream & send intercom audio)
+            peer.on('call', (call) => {
+                mediaCall = call;
+                if (localStream) {
+                    call.answer(localStream);
+                } else {
+                    call.answer(); // Answer even if cam not started yet
+                }
+
+                call.on('stream', (remoteAudioStream) => {
+                    const audioEl = document.getElementById('phone-remote-audio');
+                    audioEl.srcObject = remoteAudioStream;
+                    audioEl.play().catch(err => console.warn('Audio play blocked:', err));
+
+                    // Visual indicator when laptop intercom is active
+                    const intercomBadge = document.getElementById('phone-intercom-badge');
+                    const audioTracks = remoteAudioStream.getAudioTracks();
+                    if (audioTracks.length > 0) {
+                        intercomBadge.classList.remove('hidden');
+                        setTimeout(() => {
+                            if (!audioTracks[0].enabled) intercomBadge.classList.add('hidden');
+                        }, 1000);
+                    }
+                });
+            });
+
+            peer.on('error', (err) => {
+                console.error(err);
+                if (err.type === 'unavailable-id') {
+                    // Retry with a new ID
+                    peer.destroy();
+                    initPhonePeer();
+                } else {
+                    showToast(`Peer Error: ${err.type}`, 'error');
+                    setPhoneStatus('Error', 'bg-red-500');
+                }
+            });
+        }
+
+        async function requestWakeLock() {
+            if ('wakeLock' in navigator) {
+                try {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    document.getElementById('phone-wakelock-status').innerText = 'AWAKE: ON';
+                    document.getElementById('phone-wakelock-status').classList.add('text-emerald-400');
+                    wakeLock.addEventListener('release', () => {
+                        document.getElementById('phone-wakelock-status').innerText = 'AWAKE: OFF';
+                        document.getElementById('phone-wakelock-status').classList.remove('text-emerald-400');
+                    });
+                } catch (err) {
+                    console.warn('WakeLock failed:', err);
+                }
+            }
+        }
+
+        async function startPhoneCamera() {
+            try {
+                // Unlock iOS Safari audio element with user gesture
+                const audioEl = document.getElementById('phone-remote-audio');
+                audioEl.play().catch(() => {});
+
+                // Request Wake Lock
+                await requestWakeLock();
+
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: phoneFacingMode },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true
+                    }
+                });
+
+                const videoEl = document.getElementById('phone-local-video');
+                videoEl.srcObject = localStream;
+
+                document.getElementById('phone-cam-placeholder').classList.add('hidden');
+                document.getElementById('phone-hud-overlay').classList.remove('hidden');
+                updatePhoneCameraUI();
+
+                // If a laptop is already waiting on a call, send the track now
+                if (mediaCall && mediaCall.peerConnection) {
+                    const videoTrack = localStream.getVideoTracks()[0];
+                    const sender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+                    if (sender) sender.replaceTrack(videoTrack);
+                }
+
+                showToast('Camera & Mic live!', 'success');
+            } catch (err) {
+                console.error('Camera error:', err);
+                showToast(`Camera error: ${err.message}`, 'error');
+            }
+        }
+
+        async function flipPhoneCamera() {
+            if (!localStream) return;
+            phoneFacingMode = phoneFacingMode === 'environment' ? 'user' : 'environment';
+
+            try {
+                // Stop old video tracks
+                localStream.getVideoTracks().forEach(t => t.stop());
+
+                const newVideoStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { exact: phoneFacingMode },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                }).catch(() => {
+                    // Fallback without 'exact' if device refuses
+                    return navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: phoneFacingMode }
+                    });
+                });
+
+                const newVideoTrack = newVideoStream.getVideoTracks()[0];
+                const oldVideoTrack = localStream.getVideoTracks()[0];
+                localStream.removeTrack(oldVideoTrack);
+                localStream.addTrack(newVideoTrack);
+
+                // Update local preview
+                document.getElementById('phone-local-video').srcObject = localStream;
+
+                // Seamlessly replace outgoing WebRTC video track without dropping the call
+                if (mediaCall && mediaCall.peerConnection) {
+                    const sender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+                    if (sender) await sender.replaceTrack(newVideoTrack);
+                }
+
+                updatePhoneCameraUI();
+                showToast(`Switched to ${phoneFacingMode === 'environment' ? 'Rear' : 'Front'} camera`, 'info');
+            } catch (err) {
+                showToast('Failed to flip camera', 'error');
+            }
+        }
+
+        function updatePhoneCameraUI() {
+            document.getElementById('phone-cam-label').innerText = `CAM: ${phoneFacingMode === 'environment' ? 'REAR' : 'FRONT'}`;
+        }
+
+        function togglePhoneLocalMirror() {
+            const vid = document.getElementById('phone-local-video');
+            vid.classList.toggle('mirrored');
+            const btn = document.getElementById('btn-phone-mirror');
+            btn.classList.toggle('border-amber-500');
+        }
+
+        function setPhoneMicMuted(muted) {
+            isPhoneMicMuted = muted;
+            if (localStream) {
+                localStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+            }
+            const badge = document.getElementById('phone-mic-badge');
+            const btnText = document.getElementById('btn-phone-mic-text');
+            if (muted) {
+                badge.innerText = 'MIC: MUTED';
+                badge.classList.replace('text-emerald-400', 'text-red-400');
+                btnText.innerText = 'MIC OFF';
+            } else {
+                badge.innerText = 'MIC: LIVE';
+                badge.classList.replace('text-red-400', 'text-emerald-400');
+                btnText.innerText = 'MIC ON';
+            }
+        }
+
+        function togglePhoneMic() {
+            setPhoneMicMuted(!isPhoneMicMuted);
+        }
+
+        // ==========================================
+        // LAPTOP END LOGIC (Viewer & Comms)
+        // ==========================================
+        function setLaptopStatus(text, colorClass) {
+            document.getElementById('laptop-status-text').innerText = text;
+            document.getElementById('laptop-status-dot').className = `w-2.5 h-2.5 rounded-full ${colorClass}`;
+        }
+
+        async function connectToPhone() {
+            const targetId = document.getElementById('laptop-target-id').value.trim().toUpperCase();
+            if (!targetId) return;
+
+            setLaptopStatus('Connecting...', 'bg-amber-500 animate-pulse');
+            document.getElementById('btn-laptop-connect').disabled = true;
+
+            try {
+                // Capture laptop microphone upfront (muted by default until Talk is pressed)
+                if (!localStream) {
+                    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                    localStream.getAudioTracks().forEach(t => { t.enabled = false; });
+                }
+            } catch (err) {
+                showToast('Laptop mic not available (intercom disabled)', 'warn');
+                // Create a silent fallback audio stream so PeerJS call still succeeds
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const dst = ctx.createMediaStreamDestination();
+                localStream = dst.stream;
+            }
+
+            if (peer) peer.destroy();
+            peer = new Peer({ debug: 1 });
+
+            peer.on('open', () => {
+                // 1. Open DataConnection for commands (flip, mute, ping)
+                dataConn = peer.connect(targetId, { reliable: true });
+
+                dataConn.on('open', () => {
+                    setLaptopStatus(`Linked: ${targetId}`, 'bg-emerald-500');
+                    document.getElementById('btn-laptop-connect').disabled = false;
+                    showToast(`Connected to ${targetId}`, 'success');
+                    startTelemetry();
+                });
+
+                dataConn.on('data', (data) => {
+                    if (data.cmd === 'pong') {
+                        const rtt = Date.now() - data.ts;
+                        document.getElementById('hud-signal').innerText = `RTT: ${rtt} ms`;
+                    }
+                });
+
+                dataConn.on('close', () => {
+                    setLaptopStatus('Disconnected', 'bg-red-500');
+                    document.getElementById('laptop-placeholder').classList.remove('hidden');
+                    document.getElementById('laptop-hud').classList.add('hidden');
+                    if (statsInterval) clearInterval(statsInterval);
+                    showToast('Connection closed', 'warn');
+                });
+
+                // 2. Call the phone to receive video/audio and send intercom audio
+                mediaCall = peer.call(targetId, localStream);
+                mediaCall.on('stream', (remoteStream) => {
+                    const videoEl = document.getElementById('laptop-remote-video');
+                    videoEl.srcObject = remoteStream;
+                    document.getElementById('laptop-placeholder').classList.add('hidden');
+                    document.getElementById('laptop-hud').classList.remove('hidden');
+                });
+            });
+
+            peer.on('error', (err) => {
+                console.error(err);
+                showToast(`Connection failed: ${err.type}`, 'error');
+                setLaptopStatus('Error', 'bg-red-500');
+                document.getElementById('btn-laptop-connect').disabled = false;
+            });
+        }
+
+        function startTelemetry() {
+            if (statsInterval) clearInterval(statsInterval);
+            statsInterval = setInterval(() => {
+                // Send RTT ping
+                if (dataConn && dataConn.open) {
+                    dataConn.send({ cmd: 'ping', ts: Date.now() });
+                }
+                // Update Video Resolution & FPS HUD
+                const videoEl = document.getElementById('laptop-remote-video');
+                if (videoEl.videoWidth > 0) {
+                    document.getElementById('hud-resolution').innerText = `RES: ${videoEl.videoWidth}x${videoEl.videoHeight}`;
+                }
+            }, 2000);
+        }
+
+        function sendCommand(cmd, payload = {}) {
+            if (dataConn && dataConn.open) {
+                dataConn.send({ cmd, ...payload });
+            } else {
+                showToast('Not connected to phone', 'warn');
+            }
+        }
+
+        function toggleReverseMode() {
+            isReverseMode = !isReverseMode;
+            const videoEl = document.getElementById('laptop-remote-video');
+            const gridEl = document.getElementById('reverse-grid-overlay');
+            const btn = document.getElementById('btn-reverse-mode');
+
+            if (isReverseMode) {
+                videoEl.classList.add('mirrored');
+                gridEl.classList.remove('hidden');
+                btn.classList.add('bg-red-900/50', 'border-red-500', 'text-red-200');
+            } else {
+                videoEl.classList.remove('mirrored');
+                gridEl.classList.add('hidden');
+                btn.classList.remove('bg-red-900/50', 'border-red-500', 'text-red-200');
+            }
+        }
+
+        function toggleRemoteMicMute() {
+            isRemoteMicMuted = !isRemoteMicMuted;
+            const videoEl = document.getElementById('laptop-remote-video');
+            videoEl.muted = isRemoteMicMuted;
+            sendCommand('mute_mic', { muted: isRemoteMicMuted });
+
+            const textEl = document.getElementById('text-mute-rc');
+            const btn = document.getElementById('btn-mute-rc');
+            if (isRemoteMicMuted) {
+                textEl.innerText = 'RC MIC: MUTED';
+                btn.classList.add('border-red-500/70', 'text-red-300');
+            } else {
+                textEl.innerText = 'RC MIC: ON';
+                btn.classList.remove('border-red-500/70', 'text-red-300');
+            }
+        }
+
+        function toggleFullscreen() {
+            const container = document.getElementById('laptop-video-container');
+            if (!document.fullscreenElement) {
+                container.requestFullscreen().catch(err => showToast('Fullscreen blocked', 'warn'));
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        // --- Intercom (Push-to-Talk & Toggle) ---
+        function setIntercomTalking(talking) {
+            isIntercomTalking = talking;
+            if (localStream) {
+                localStream.getAudioTracks().forEach(t => { t.enabled = talking; });
+            }
+            const btn = document.getElementById('btn-intercom');
+            const text = document.getElementById('text-intercom');
+            if (talking) {
+                btn.classList.remove('bg-zinc-800', 'border-zinc-600');
+                btn.classList.add('bg-emerald-600', 'border-emerald-400', 'shadow-lg', 'shadow-emerald-500/30');
+                text.innerText = 'TRANSMITTING...';
+            } else {
+                btn.classList.add('bg-zinc-800', 'border-zinc-600');
+                btn.classList.remove('bg-emerald-600', 'border-emerald-400', 'shadow-lg', 'shadow-emerald-500/30');
+                text.innerText = intercomMode === 'hold' ? 'HOLD TO TALK' : 'CLICK TO TALK';
+            }
+        }
+
+        function toggleIntercomMode() {
+            setIntercomTalking(false);
+            intercomMode = intercomMode === 'hold' ? 'toggle' : 'hold';
+            document.getElementById('ptt-mode-label').innerText = intercomMode.toUpperCase();
+            document.getElementById('text-intercom').innerText = intercomMode === 'hold' ? 'HOLD TO TALK' : 'CLICK TO TALK';
+        }
+
+        function setupIntercomButtonListeners() {
+            const btn = document.getElementById('btn-intercom');
+            
+            // Hold Mode (Mouse & Touch)
+            btn.addEventListener('mousedown', () => { if (intercomMode === 'hold') setIntercomTalking(true); });
+            btn.addEventListener('mouseup', () => { if (intercomMode === 'hold') setIntercomTalking(false); });
+            btn.addEventListener('mouseleave', () => { if (intercomMode === 'hold' && isIntercomTalking) setIntercomTalking(false); });
+            btn.addEventListener('touchstart', (e) => { if (intercomMode === 'hold') { e.preventDefault(); setIntercomTalking(true); } });
+            btn.addEventListener('touchend', () => { if (intercomMode === 'hold') setIntercomTalking(false); });
+
+            // Toggle Mode
+            btn.addEventListener('click', () => {
+                if (intercomMode === 'toggle') {
+                    setIntercomTalking(!isIntercomTalking);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
